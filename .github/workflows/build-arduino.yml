@@ -1,0 +1,45 @@
+name: Compile Industrial PHM Firmware (Arduino ESP32-S3)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-arduino:
+    name: Build ATK_Industrial_PHM (arduino-cli + esp32s3)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install arduino-cli & esp32 core
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR=/usr/local/bin sh
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+      - name: Compile Sketch for ALIENTEK DNESP32S3 (16MB + OPI PSRAM)
+        run: |
+          mkdir -p /tmp/sketch_wrap/ATK_Industrial_PHM
+          cp *.ino *.h *.cpp /tmp/sketch_wrap/ATK_Industrial_PHM/
+          arduino-cli compile \
+            --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=default_8MB,PSRAM=opi" \
+            --output-dir dist \
+            /tmp/sketch_wrap/ATK_Industrial_PHM
+          ls -lh dist/
+      - name: Upload Compiled Firmware Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: atk-industrial-phm-firmware
+          path: dist/
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest -R "${{ github.repository }}" --yes 2>/dev/null || true
+          gh release create latest -R "${{ github.repository }}" dist/*.bin \
+            --title "ATK-DNESP32S3 智能工业声振融合故障预测终端 (最新固件)" \
+            --notes "使用官方 arduino-cli (ESP32-S3 16MB + OPI PSRAM) 编译通过。支持 Arduino IDE 直接上传或 esptool 烧录。"
